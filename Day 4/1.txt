@@ -1,0 +1,53 @@
+#include "halo.h"
+#define printf sim_printf
+extern int sim_printf(const char* fmt, ...);
+
+#define DIR_REG 0x40000000
+#define IN_REG 0x40000004
+#define OUT_REG 0x40000008
+#define HOME_BIT 0x08
+#define END_BIT 0x10
+#define MAX_PULSES 100
+
+static void pulse(int toward_end)
+{
+    unsigned base = 0x01 | (toward_end ? 0x02 : 0x00);
+    WRITE_REGISTER(OUT_REG, base);
+    delay_us(20);
+    WRITE_REGISTER(OUT_REG, base | 0x04);
+    delay_us(20);
+    WRITE_REGISTER(OUT_REG, base);
+    delay_us(200);
+}
+
+static int go_to_limit(int toward_end)
+{
+    unsigned mask = toward_end ? END_BIT : HOME_BIT;
+    int n = 0;
+    while (!(READ_REGISTER(IN_REG) & mask)) {
+        if (n >= MAX_PULSES) return -1;
+        pulse(toward_end);
+        n++;
+    }
+    return n;
+}
+
+void fw_main(void)
+{
+    WRITE_REGISTER(DIR_REG, 0x07);
+
+    /* Startup -> HOME: pulses = startup height d0 (mm) */
+    int d0 = go_to_limit(0);
+
+    /* HOME -> 10 steps up (Q1.4), then on to END */
+    for (int i = 0; i < 10; i++) pulse(1);
+    int total = 10 + go_to_limit(1);
+
+    printf("<t:i> <m:fw> Q1.1 startup height = %d mm\n", d0);
+    printf("<t:i> <m:fw> Q1.2 rise from initial = %d mm\n", total - d0);
+    printf("<t:i> <m:fw> Q1.3 height after 5 down from initial = %d mm\n", d0 - 5);
+    printf("<t:i> <m:fw> Q1.4 steps for 10 mm from home = %d\n", 10);
+    printf("<t:i> <m:fw> Q1.5 height after 5 down from END = %d mm\n", total - 5);
+
+    while (1) { delay_us(10); }
+}
